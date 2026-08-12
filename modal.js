@@ -259,7 +259,7 @@ function renderField(field, value) {
       break;
 
     case 'color': {
-      const swatches = field.options || ['#7C3AED', '#A855F7', '#D946EF', '#EC4899', '#3B82F6', '#06B6D4', '#22C55E', '#F59E0B', '#EF4444'];
+      const swatches = field.options || ['#10B981', '#14B8A6', '#06B6D4', '#0EA5E9', '#3B82F6', '#6EE7B7', '#22C55E', '#F59E0B', '#EF4444'];
       wrap.innerHTML = `${label}
         <div class="flex wrap gap-2" role="radiogroup" aria-label="${escapeHtml(field.label)}">
           ${swatches.map((color) => `
@@ -367,6 +367,16 @@ function renderField(field, value) {
 
   if (field.hint && field.type !== 'switch') {
     wrap.append(el('span', { class: 'hint', text: field.hint }));
+  }
+
+  // Fields that open pre-filled with a draft value select it on focus, so the
+  // first keystroke replaces it instead of appending to it.
+  if (field.autoselect) {
+    const input = wrap.querySelector('input, textarea');
+    input?.addEventListener('focus', function once() {
+      this.select();
+      this.removeEventListener('focus', once);
+    });
   }
 
   return wrap;

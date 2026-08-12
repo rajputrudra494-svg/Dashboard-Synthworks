@@ -19,7 +19,7 @@ import { statCard, emptyState, progressBar } from './ui.js';
 import { toast } from './notifications.js';
 import {
   $, $$, render, icons, escapeHtml, money, num, percent, fmtDate, isoDate,
-  pctChange, sumBy, sortBy, toDate, titleCase, debounce, exportPDF,
+  pctChange, sumBy, sortBy, toDate, titleCase, debounce, exportPDF, bootPage,
 } from './utils.js';
 
 let months = 12;
@@ -101,7 +101,7 @@ function renderTrend() {
     datasets: [
       { label: 'Income', data: series.map((p) => p.income), color: '#22C55E' },
       { label: 'Expenses', data: series.map((p) => p.expense), color: '#EF4444' },
-      { label: 'Cumulative profit', data: cumulative, color: '#A855F7', fill: false },
+      { label: 'Cumulative profit', data: cumulative, color: '#06B6D4', fill: false },
     ],
   });
 
@@ -176,7 +176,7 @@ function renderGrowthRate() {
     datasets: [{
       label: 'Growth',
       data: clamped,
-      color: '#7C3AED',
+      color: '#10B981',
     }],
     currency: false,
   });
@@ -481,8 +481,6 @@ async function boot() {
   hideLoader();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot);
-} else {
-  boot();
-}
+// Only boot when this page is actually on screen — Quick Add imports this
+// module from other pages purely for its exported form.
+bootPage('#periodSwitch', boot);

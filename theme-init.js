@@ -30,6 +30,6 @@
   // Keep the mobile browser chrome in step with the palette.
   document.addEventListener('DOMContentLoaded', function syncMeta() {
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0a0a0f' : '#fbfbfc');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#060d10' : '#f4fbf9');
   });
 }());

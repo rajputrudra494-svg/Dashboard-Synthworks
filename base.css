@@ -39,6 +39,34 @@ body {
   overflow-x: clip;
 }
 
+/* -----------------------------------------------------------------------------
+   Ambient wash.
+   Three soft green/blue radials pinned behind everything, drifting far too
+   slowly to distract. Painted on a fixed pseudo-element rather than on <body>
+   so it never scrolls, never repaints on layout, and costs nothing to sit
+   underneath a page of cards.
+   -------------------------------------------------------------------------- */
+body::before {
+  content: '';
+  position: fixed;
+  inset: -20% -10% -10%;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--aurora-1), var(--aurora-2), var(--aurora-3);
+  animation: aurora-drift 34s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes aurora-drift {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  50%  { transform: translate3d(-2%, 1.5%, 0) scale(1.06); }
+  100% { transform: translate3d(2%, -1.5%, 0) scale(1.03); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::before { animation: none; }
+}
+
 /* Media never breaks a layout. */
 img, svg, video, canvas, iframe {
   display: block;
@@ -107,7 +135,7 @@ kbd {
 }
 
 ::selection {
-  background: rgba(168, 85, 247, .32);
+  background: rgba(20, 184, 166, .34);
   color: var(--text);
 }
 
@@ -174,7 +202,19 @@ kbd {
 /* Was a clipped gradient. In the minimal theme there is no gradient to clip,
    and `background-clip:text` + `color:transparent` over a solid background
    renders the text invisible — so this is now simply an accent colour. */
-.text-gradient { color: var(--accent); }
+/* Headline accent — carries the drifting green→blue ramp. */
+.text-gradient {
+  background-image: var(--grad-flow);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: gradient-drift var(--t-drift) linear infinite;
+  /* Descenders get clipped by background-clip on some fonts — a little
+     breathing room below keeps the "g" and "y" intact. */
+  padding-bottom: .08em;
+}
 .display     { font-family: var(--font-display); letter-spacing: -.03em; }
 .muted       { color: var(--text-muted); }
 .faint       { color: var(--text-faint); }

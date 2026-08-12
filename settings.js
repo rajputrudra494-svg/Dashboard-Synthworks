@@ -19,7 +19,7 @@ import {
 import { toast, confirmDialog, desktop, celebrate } from './notifications.js';
 import {
   $, $$, icons, escapeHtml, storage, initials, passwordScore, money, num,
-  fmtDate, timeAgo, exportCSV, download, isoDate, titleCase, debounce,
+  fmtDate, timeAgo, exportCSV, download, isoDate, titleCase, debounce, bootPage,
 } from './utils.js';
 
 /* Defaults for every per-user preference this page can toggle. */
@@ -667,8 +667,6 @@ async function boot() {
   hideLoader();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot);
-} else {
-  boot();
-}
+// Only boot when this page is actually on screen — Quick Add imports this
+// module from other pages purely for its exported form.
+bootPage('#workspaceForm', boot);

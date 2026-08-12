@@ -253,7 +253,7 @@ function initRipple() {
 export function confetti({
   count = 60,
   duration = 2400,
-  colors = ['#7C3AED', '#A855F7', '#22C55E', '#FACC15', '#38BDF8'],
+  colors = ['#10B981', '#14B8A6', '#06B6D4', '#3B82F6', '#6EE7B7'],
   origin = null,
 } = {}) {
   if (CALM()) return;

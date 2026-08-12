@@ -117,19 +117,51 @@ export function unwrap(res) {
 
 /**
  * Turns a Supabase/Postgres error into something worth showing a human.
+ *
  * @param {any} error
+ * @param {{table?: string, op?: 'insert'|'update'|'delete'}} [context]
+ *   Lets the same code mean different things: a foreign-key violation on an
+ *   INSERT is a missing parent row, while on a DELETE it is a child still
+ *   pointing at the row you are trying to remove.
  * @returns {string}
  */
-export function friendlyError(error) {
+export function friendlyError(error, context = {}) {
   if (!error) return 'Something went wrong.';
   const msg = String(error.message || error);
+  const { op } = context;
+
+  // ── Foreign key ──────────────────────────────────────────────────────────
+  if (error.code === '23503') {
+    if (op === 'delete') {
+      return 'This item is still linked to something else — remove the link first.';
+    }
+    // On a write, the overwhelmingly common cause is a missing profiles row,
+    // because created_by / actor_id both point there.
+    if (/profiles/.test(msg) || /created_by|actor_id/.test(msg)) {
+      return 'Your workspace profile is missing, so this could not be saved. '
+           + 'Sign out and back in to restore it.';
+    }
+    return 'Something this record points at no longer exists. Refresh and try again.';
+  }
+
+  // ── Schema drift ─────────────────────────────────────────────────────────
+  if (error.code === 'PGRST204') {
+    const column = msg.match(/'([^']+)' column/)?.[1];
+    return column
+      ? `This form sent a "${column}" field the database does not have. `
+        + 'Re-run setup.sql, or report this as a bug.'
+      : 'The form sent a field the database does not have.';
+  }
 
   const map = {
     '23505': 'That record already exists.',
-    '23503': 'This item is still linked to something else — remove the link first.',
+    '23502': 'A required field was left empty.',
     '23514': 'One of the values is out of range.',
-    '42501': 'You do not have permission to do that.',
+    '22P02': 'One of the values is in the wrong format.',
+    '42501': 'You do not have permission to do that. Check that you are still signed in.',
+    '42703': 'The database is missing a column this app expects. Re-run setup.sql.',
     'PGRST301': 'Your session expired. Please sign in again.',
+    'PGRST116': 'That record no longer exists.',
     // The project is reachable and the key is valid, but the schema was never
     // created — by far the most common first-run mistake.
     'PGRST205': 'The database tables do not exist yet. Run setup.sql in the Supabase SQL Editor.',

@@ -393,6 +393,57 @@ export function addDays(value, days) {
   d.setDate(d.getDate() + days);
   return d;
 }
+
+/**
+ * Builds the next un-taken draft name for a create form, so "Add client" opens
+ * as a complete record you can save straight away instead of a blank field.
+ *
+ *     draftName('Client', store.clients.all)  →  'New Client 3'
+ *
+ * @param {string} noun        singular label, e.g. 'Client'
+ * @param {Array}  [existing]  rows already in the collection
+ * @param {string} [field]     which property holds the name
+ */
+export function draftName(noun, existing = [], field = 'name') {
+  const base = `New ${noun}`;
+  const taken = new Set(existing.map((row) => String(row?.[field] || '').trim().toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+
+  for (let i = 2; i < 500; i += 1) {
+    if (!taken.has(`${base} ${i}`.toLowerCase())) return `${base} ${i}`;
+  }
+  return base;
+}
+
+/**
+ * Runs a page module's `boot()` only when that module owns the current page.
+ *
+ * Page modules also export their create-form (`openProjectForm`, …) so the top
+ * bar's Quick Add can reuse them from anywhere. Quick Add pulls them in with a
+ * dynamic `import()`, which executes the module's top level — so an unguarded
+ * `boot()` would run the *projects* page bootstrap while you are sitting on the
+ * dashboard: mounting tables against elements that do not exist, re-loading
+ * collections and re-registering store listeners.
+ *
+ * @param {string} selector  an element unique to the page this module owns
+ * @param {Function} boot
+ */
+export function bootPage(selector, boot) {
+  const start = () => { if (document.querySelector(selector)) boot(); };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
+  }
+}
+
+/** Next round hour from now — the sensible default start for a new meeting. */
+export function nextHour(from = new Date()) {
+  const d = new Date(from.getTime());
+  d.setMinutes(0, 0, 0);
+  d.setHours(d.getHours() + 1);
+  return d;
+}
 export function addMonths(value, months) {
   const d = new Date((toDate(value) || new Date()).getTime());
   d.setMonth(d.getMonth() + months);
@@ -469,7 +520,7 @@ export const slugify = (value = '') =>
 
 /** Deterministic brand-family colour derived from any string (avatars, tags). */
 export function colorFor(seed = '') {
-  const palette = ['#7C3AED', '#A855F7', '#D946EF', '#EC4899', '#3B82F6',
+  const palette = ['#10B981', '#14B8A6', '#06B6D4', '#0EA5E9', '#3B82F6',
                    '#06B6D4', '#10B981', '#22C55E', '#F59E0B', '#F97316'];
   let hash = 0;
   for (let i = 0; i < seed.length; i += 1) hash = (hash * 31 + seed.charCodeAt(i)) | 0;
@@ -597,10 +648,10 @@ export function exportPDF({ title, subtitle, columns, rows, summary = [] }) {
   * { box-sizing: border-box; }
   body { font: 12px/1.5 -apple-system, 'Segoe UI', Roboto, sans-serif; color: #111827; margin: 0; }
   header { display: flex; justify-content: space-between; align-items: flex-end;
-           padding-bottom: 14px; border-bottom: 2px solid #7C3AED; margin-bottom: 18px; }
+           padding-bottom: 14px; border-bottom: 2px solid #10B981; margin-bottom: 18px; }
   .brand { display: flex; align-items: center; gap: 10px; }
   .mark { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
-          background: linear-gradient(135deg,#7C3AED,#A855F7); color: #fff; font-weight: 700; font-size: 15px; }
+          background: linear-gradient(135deg,#10B981,#06B6D4); color: #fff; font-weight: 700; font-size: 15px; }
   h1 { font-size: 17px; margin: 0; letter-spacing: -.02em; }
   .sub { font-size: 11px; color: #6B7280; margin-top: 2px; }
   .meta { font-size: 10px; color: #9CA3AF; text-align: right; }

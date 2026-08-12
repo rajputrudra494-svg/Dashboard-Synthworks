@@ -3,34 +3,62 @@
    The single source of truth for every colour, shadow, radius and easing curve
    in the product. Nothing anywhere else in the codebase hardcodes a colour.
 
-   DESIGN DIRECTION: minimal.
-   Flat surfaces, hairline borders, one accent colour used sparingly, and
-   shadows soft enough that you notice depth without noticing the shadow.
-   Decorative gradients and glows are gone — colour now carries meaning
-   (status, action) rather than atmosphere.
+   DESIGN DIRECTION: living gradient.
+   The identity is a green → blue ramp (emerald · teal · cyan · azure) that
+   drifts slowly wherever it is used, so the interface feels lit rather than
+   painted. Surfaces stay calm and near-neutral; the gradient is reserved for
+   brand moments — primary actions, the active nav rail, headline text, data
+   accents — so it reads as energy, never as noise.
 
    Two themes, switched by  <html data-theme="dark|light">.
    shell.js writes that attribute and persists the choice.
    ========================================================================== */
 
 :root {
-  /* ── Brand ───────────────────────────────────────────────────────────── */
-  --brand-500: #7c3aed;
-  --brand-400: #a855f7;
-  --brand-600: #6d28d9;
-  --brand-300: #c4b5fd;
+  /* ── Brand ramp — green through blue ─────────────────────────────────── */
+  --g-mint:    #6ee7b7;
+  --g-emerald: #10b981;
+  --g-green:   #22c55e;
+  --g-teal:    #14b8a6;
+  --g-cyan:    #06b6d4;
+  --g-sky:     #0ea5e9;
+  --g-blue:    #3b82f6;
+  --g-indigo:  #4f46e5;
+
+  /* Legacy brand aliases — kept so nothing downstream has to change. */
+  --brand-300: var(--g-mint);
+  --brand-400: var(--g-teal);
+  --brand-500: var(--g-emerald);
+  --brand-600: #059669;
 
   /* ── Semantic status colours (identical in both themes) ──────────────── */
-  --success: #22c55e;
-  --warning: #facc15;
+  --success: #10b981;
+  --warning: #f59e0b;
   --danger:  #ef4444;
-  --info:    #38bdf8;
+  --info:    #0ea5e9;
 
-  --success-soft: rgba(34, 197, 94, .12);
-  --warning-soft: rgba(250, 204, 21, .12);
-  --danger-soft:  rgba(239, 68, 68, .12);
-  --info-soft:    rgba(56, 189, 248, .12);
-  --brand-soft:   rgba(124, 58, 237, .12);
+  --success-soft: rgba(16, 185, 129, .14);
+  --warning-soft: rgba(245, 158, 11, .14);
+  --danger-soft:  rgba(239, 68, 68, .14);
+  --info-soft:    rgba(14, 165, 233, .14);
+  --brand-soft:   rgba(20, 184, 166, .14);
+
+  /* ── The gradient itself ─────────────────────────────────────────────── */
+  --grad-angle: 135deg;
+  --grad-brand: linear-gradient(var(--grad-angle),
+                  var(--g-emerald) 0%, var(--g-teal) 32%,
+                  var(--g-cyan) 62%, var(--g-blue) 100%);
+  --grad-brand-soft: linear-gradient(var(--grad-angle),
+                  rgba(16, 185, 129, .16), rgba(6, 182, 212, .14), rgba(59, 130, 246, .16));
+  --grad-brand-rev: linear-gradient(var(--grad-angle),
+                  var(--g-blue) 0%, var(--g-cyan) 38%, var(--g-emerald) 100%);
+
+  /* Wide ramp used by the animated variants — 300% wide so the drift has
+     somewhere to travel without the colours ever banding. */
+  --grad-flow: linear-gradient(100deg,
+                  var(--g-emerald) 0%, var(--g-teal) 18%, var(--g-cyan) 36%,
+                  var(--g-blue) 54%, var(--g-cyan) 72%, var(--g-teal) 86%,
+                  var(--g-emerald) 100%);
 
   /* ── Typography — fluid, never needs a media query ───────────────────── */
   --font-sans:    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -59,16 +87,16 @@
   --sp-12: 3rem;
   --sp-16: 4rem;
 
-  /* ── Radii — tighter; large radii read as "playful", not "precise" ───── */
-  --r-xs:  5px;
-  --r-sm:  7px;
-  --r-md:  9px;
-  --r-lg:  11px;
-  --r-xl:  14px;
-  --r-2xl: 18px;
+  /* ── Radii ───────────────────────────────────────────────────────────── */
+  --r-xs:  6px;
+  --r-sm:  8px;
+  --r-md:  11px;
+  --r-lg:  14px;
+  --r-xl:  18px;
+  --r-2xl: 24px;
   --r-full: 999px;
 
-  /* ── Motion — short, so the UI feels immediate rather than animated ──── */
+  /* ── Motion ──────────────────────────────────────────────────────────── */
   --ease-out:  cubic-bezier(.22, 1, .36, 1);
   --ease-in-out: cubic-bezier(.65, 0, .35, 1);
   --ease-spring: cubic-bezier(.34, 1.4, .64, 1);
@@ -76,11 +104,12 @@
   --t-mid:  .2s;
   --t-slow: .32s;
   --t-theme: .3s;
+  --t-drift: 18s;          /* one full pass of the gradient */
 
   /* ── Layout metrics ──────────────────────────────────────────────────── */
-  --sidebar-w:           240px;
-  --sidebar-w-collapsed: 64px;
-  --topbar-h:            60px;
+  --sidebar-w:           248px;
+  --sidebar-w-collapsed: 68px;
+  --topbar-h:            62px;
   --page-max:            1440px;
   --z-bg:      0;
   --z-content: 1;
@@ -94,58 +123,62 @@
 
 /* =============================================================================
    DARK THEME — the default
+   Surfaces carry a faint green-blue cast so the gradient sits in the same
+   world as the panels behind it instead of floating on top of grey.
    ========================================================================== */
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --bg:            #0a0a0f;
-  --bg-2:          #101018;
-  --bg-3:          #16161f;
-  --bg-elevated:   #14141c;
+  --bg:            #060d10;
+  --bg-2:          #0a151a;
+  --bg-3:          #101f26;
+  --bg-elevated:   #0d1a20;
 
-  --card:          #101018;
-  --card-hover:    #16161f;
-  --card-solid:    #101018;
-  --glass:         #0a0a0f;
-  --glass-strong:  #101018;
+  --card:          #0a151a;
+  --card-hover:    #0f2028;
+  --card-solid:    #0a151a;
+  --glass:         rgba(10, 21, 26, .72);
+  --glass-strong:  rgba(10, 21, 26, .92);
 
-  --border:        rgba(255, 255, 255, .08);
-  --border-strong: rgba(255, 255, 255, .14);
-  --border-focus:  rgba(168, 85, 247, .5);
+  --border:        rgba(94, 234, 212, .12);
+  --border-strong: rgba(94, 234, 212, .22);
+  --border-focus:  rgba(20, 184, 166, .6);
 
-  --text:          #f4f4f6;
-  --text-2:        #c9c9d4;
-  --text-muted:    #8b8b9c;
-  --text-faint:    #61616f;
+  --text:          #eafaf6;
+  --text-2:        #a9c6c6;
+  --text-muted:    #7a9a9c;
+  --text-faint:    #557074;
 
-  --primary:       #7c3aed;
-  --primary-hover: #8b4bf5;
-  --accent:        #a855f7;
-  --on-primary:    #ffffff;
+  --primary:       #10b981;
+  --primary-hover: #14cf94;
+  --accent:        #06b6d4;
+  --on-primary:    #04231c;
 
-  --input-bg:      #0a0a0f;
-  --input-border:  rgba(255, 255, 255, .1);
-  --overlay:       rgba(0, 0, 0, .6);
-  --track:         rgba(255, 255, 255, .07);
+  --input-bg:      rgba(6, 13, 16, .7);
+  --input-border:  rgba(94, 234, 212, .16);
+  --overlay:       rgba(2, 8, 10, .68);
+  --track:         rgba(94, 234, 212, .1);
 
-  --shadow-sm: none;
-  --shadow-md: 0 2px 8px rgba(0, 0, 0, .35);
-  --shadow-lg: 0 12px 32px -12px rgba(0, 0, 0, .6);
-  --shadow-glow: none;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3);
+  --shadow-md: 0 4px 16px -4px rgba(0, 0, 0, .5);
+  --shadow-lg: 0 18px 44px -18px rgba(0, 0, 0, .7);
+  --shadow-glow: 0 0 0 1px rgba(20, 184, 166, .16), 0 8px 30px -10px rgba(6, 182, 212, .45);
 
-  /* Flat by design — these "gradient" tokens resolve to a solid colour so
-     every component that referenced them stays valid without restyling. */
-  --grad-brand: var(--primary);
-  --grad-text:  var(--text);
-  --grad-card:  var(--card);
-  --grad-line:  var(--border);
+  --grad-text:  linear-gradient(100deg, var(--g-mint), var(--g-cyan) 50%, #7dd3fc);
+  --grad-card:  linear-gradient(160deg, rgba(16, 185, 129, .09), rgba(59, 130, 246, .06) 60%, transparent);
+  --grad-line:  linear-gradient(90deg, transparent, rgba(20, 184, 166, .5), rgba(59, 130, 246, .35), transparent);
 
-  --grid-line: rgba(255, 255, 255, .022);
+  /* Ambient wash painted behind the whole app (see base.css). */
+  --aurora-1: radial-gradient(60% 55% at 12% 0%, rgba(16, 185, 129, .18), transparent 70%);
+  --aurora-2: radial-gradient(55% 50% at 88% 8%, rgba(59, 130, 246, .16), transparent 70%);
+  --aurora-3: radial-gradient(70% 60% at 50% 100%, rgba(6, 182, 212, .1), transparent 70%);
 
-  --chart-grid: rgba(255, 255, 255, .06);
-  --chart-tick: #8b8b9c;
-  --skeleton:   linear-gradient(90deg, rgba(255,255,255,.03) 25%, rgba(255,255,255,.07) 37%, rgba(255,255,255,.03) 63%);
+  --grid-line: rgba(94, 234, 212, .03);
+
+  --chart-grid: rgba(94, 234, 212, .09);
+  --chart-tick: #7a9a9c;
+  --skeleton:   linear-gradient(90deg, rgba(94,234,212,.04) 25%, rgba(94,234,212,.1) 37%, rgba(94,234,212,.04) 63%);
 }
 
 /* =============================================================================
@@ -154,51 +187,114 @@
 [data-theme='light'] {
   color-scheme: light;
 
-  --bg:            #fbfbfc;
+  --bg:            #f4fbf9;
   --bg-2:          #ffffff;
-  --bg-3:          #f4f4f6;
+  --bg-3:          #e8f4f2;
   --bg-elevated:   #ffffff;
 
   --card:          #ffffff;
-  --card-hover:    #f8f8fa;
+  --card-hover:    #f3faf8;
   --card-solid:    #ffffff;
-  --glass:         #ffffff;
-  --glass-strong:  #ffffff;
+  --glass:         rgba(255, 255, 255, .78);
+  --glass-strong:  rgba(255, 255, 255, .94);
 
-  --border:        #e6e6ea;
-  --border-strong: #d0d0d8;
-  --border-focus:  rgba(109, 40, 217, .4);
+  --border:        #d5e9e4;
+  --border-strong: #b4d8d1;
+  --border-focus:  rgba(13, 148, 136, .45);
 
-  --text:          #16161c;
-  --text-2:        #45454f;
-  --text-muted:    #71717f;
-  --text-faint:    #9a9aa8;
+  --text:          #06231f;
+  --text-2:        #33544f;
+  --text-muted:    #5c7d78;
+  --text-faint:    #8aa8a3;
 
-  --primary:       #6d28d9;
-  --primary-hover: #5b21b6;
-  --accent:        #7c3aed;
+  --primary:       #0d9488;
+  --primary-hover: #0f766e;
+  --accent:        #0284c7;
   --on-primary:    #ffffff;
 
   --input-bg:      #ffffff;
-  --input-border:  #e0e0e6;
-  --overlay:       rgba(16, 16, 24, .32);
-  --track:         #eeeef2;
+  --input-border:  #d5e9e4;
+  --overlay:       rgba(6, 35, 31, .3);
+  --track:         #e2f0ed;
 
-  --shadow-sm: none;
-  --shadow-md: 0 1px 3px rgba(16, 16, 24, .07), 0 4px 12px -6px rgba(16, 16, 24, .08);
-  --shadow-lg: 0 12px 32px -14px rgba(16, 16, 24, .18);
-  --shadow-glow: none;
+  --shadow-sm: 0 1px 2px rgba(6, 35, 31, .05);
+  --shadow-md: 0 1px 3px rgba(6, 35, 31, .07), 0 6px 18px -8px rgba(6, 35, 31, .12);
+  --shadow-lg: 0 20px 44px -20px rgba(6, 35, 31, .22);
+  --shadow-glow: 0 0 0 1px rgba(13, 148, 136, .14), 0 10px 30px -12px rgba(6, 182, 212, .35);
 
-  --grad-brand: var(--primary);
-  --grad-text:  var(--text);
-  --grad-card:  var(--card);
-  --grad-line:  var(--border);
+  --grad-text:  linear-gradient(100deg, #059669, #0891b2 50%, #2563eb);
+  --grad-card:  linear-gradient(160deg, rgba(16, 185, 129, .08), rgba(59, 130, 246, .05) 60%, transparent);
+  --grad-line:  linear-gradient(90deg, transparent, rgba(13, 148, 136, .4), rgba(37, 99, 235, .3), transparent);
 
-  --grid-line: rgba(16, 16, 24, .03);
+  --aurora-1: radial-gradient(60% 55% at 12% 0%, rgba(16, 185, 129, .16), transparent 70%);
+  --aurora-2: radial-gradient(55% 50% at 88% 8%, rgba(59, 130, 246, .13), transparent 70%);
+  --aurora-3: radial-gradient(70% 60% at 50% 100%, rgba(6, 182, 212, .09), transparent 70%);
 
-  --chart-grid: rgba(16, 16, 24, .07);
-  --chart-tick: #71717f;
-  --skeleton:   linear-gradient(90deg, #f0f0f3 25%, #f8f8fa 37%, #f0f0f3 63%);
+  --grid-line: rgba(6, 35, 31, .03);
+
+  --chart-grid: rgba(6, 35, 31, .08);
+  --chart-tick: #5c7d78;
+  --skeleton:   linear-gradient(90deg, #e8f4f2 25%, #f4fbf9 37%, #e8f4f2 63%);
+}
+
+/* =============================================================================
+   GRADIENT UTILITIES
+   The moving parts of the identity, in one place.
+   ========================================================================== */
+
+/* Slowly drifting brand fill. Anything wearing this class gets the living
+   gradient; `background-size` is what gives the animation room to move. */
+.grad-flow,
+.btn--primary,
+.brand-mark,
+.grad-bar {
+  background-image: var(--grad-flow);
+  background-size: 300% 100%;
+  animation: gradient-drift var(--t-drift) linear infinite;
+}
+
+/* Gradient text — used for headlines and key figures. */
+.grad-txt {
+  background-image: var(--grad-flow);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: gradient-drift var(--t-drift) linear infinite;
+}
+
+/* A hairline that carries the ramp — section rules, active indicators. */
+.grad-rule {
+  height: 1px;
+  border: 0;
+  background: var(--grad-line);
+}
+
+/* 1px gradient border on an otherwise flat surface, without a wrapper element. */
+.grad-border {
+  position: relative;
+  isolation: isolate;
+}
+.grad-border::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--grad-brand);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+          mask-composite: exclude;
+  opacity: .55;
+  pointer-events: none;
+  z-index: -1;
+}
+
+@keyframes gradient-drift {
+  0%   { background-position:   0% 50%; }
+  100% { background-position: 300% 50%; }
 }
 
 /* -----------------------------------------------------------------------------
@@ -224,12 +320,12 @@ html.theme-transition *::after {
    -------------------------------------------------------------------------- */
 @media (prefers-contrast: more) {
   :root {
-    --border:     rgba(255, 255, 255, .3);
-    --text-muted: #c2c2d0;
+    --border:     rgba(148, 250, 230, .34);
+    --text-muted: #bfe0dc;
   }
   [data-theme='light'] {
-    --border:     #8b8b9c;
-    --text-muted: #45454f;
+    --border:     #4c7d76;
+    --text-muted: #33544f;
   }
 }
 
@@ -241,5 +337,11 @@ html.theme-transition *::after {
     animation-iteration-count: 1 !important;
     transition-duration: .001ms !important;
     scroll-behavior: auto !important;
+  }
+
+  /* Freeze the drift at a pleasant position rather than snapping to 0%. */
+  .grad-flow, .btn--primary, .brand-mark, .grad-bar, .grad-txt {
+    animation: none !important;
+    background-position: 40% 50% !important;
   }
 }
