@@ -21,7 +21,7 @@ import { toast, confirmDialog } from './notifications.js';
 import {
   $, $$, render, icons, escapeHtml, money, num, percent, fmtDate, isoDate,
   exportCSV, exportPDF, titleCase, debounce, addDays, sumBy, groupBy, sortBy,
-  toDate, pctChange, queryParam,
+  toDate, pctChange, queryParam, draftName, bootPage,
 } from './utils.js';
 
 const TYPE_OPTIONS = [
@@ -87,6 +87,23 @@ function updateRangeLabel() {
    ========================================================================== */
 
 /**
+ * Next sequential invoice number for the current year, e.g. INV-2026-014.
+ * Reads the highest existing number rather than counting rows, so deleting an
+ * old invoice never hands the same number out twice.
+ */
+function nextInvoiceNo() {
+  const year = new Date().getFullYear();
+  const prefix = `INV-${year}-`;
+
+  const highest = store.finance_transactions.all.reduce((max, row) => {
+    const match = String(row.invoice_no || '').match(new RegExp(`^${prefix}(\\d+)$`));
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+
+  return `${prefix}${String(highest + 1).padStart(3, '0')}`;
+}
+
+/**
  * Opens the transaction dialog.
  * @param {Object} [txn]
  */
@@ -109,7 +126,8 @@ export async function openTransactionForm(txn = null) {
     fields: [
       { name: 'type', label: 'Type', type: 'select', required: true, options: TYPE_OPTIONS },
       { name: 'status', label: 'Status', type: 'select', required: true, options: STATUS_OPTIONS },
-      { name: 'title', label: 'Description', required: true, span: 2, placeholder: 'Website redesign — phase 2' },
+      { name: 'title', label: 'Description', required: true, span: 2, placeholder: 'Website redesign — phase 2',
+        autoselect: true, hint: isEdit ? '' : 'A starter description is filled in — type over it.' },
       { name: 'amount', label: 'Amount', type: 'money', required: true, min: 0 },
       { name: 'occurred_on', label: 'Date', type: 'date', required: true },
       { name: 'category', label: 'Category', type: 'select', required: true,
@@ -124,11 +142,16 @@ export async function openTransactionForm(txn = null) {
       { name: 'description', label: 'Notes', type: 'textarea', rows: 2, span: 2 },
     ],
 
+    // Opens as a complete draft: described, dated today, with the next invoice
+    // number already reserved.
     values: {
+      title: draftName('Invoice', store.finance_transactions.all, 'title'),
       type: 'income',
       status: 'paid',
+      amount: 0,
       category: 'Project fee',
       occurred_on: isoDate(),
+      invoice_no: nextInvoiceNo(),
       ...txn,
     },
 
@@ -683,8 +706,6 @@ async function boot() {
   hideLoader();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot);
-} else {
-  boot();
-}
+// Only boot when this page is actually on screen — Quick Add imports this
+// module from other pages purely for its exported form.
+bootPage('#financeTable', boot);

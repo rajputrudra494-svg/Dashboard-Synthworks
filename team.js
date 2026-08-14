@@ -21,7 +21,7 @@ import { openDrawer, openModal } from './modal.js';
 import { toast } from './notifications.js';
 import {
   $, $$, el, render, icons, escapeHtml, timeAgo, fmtDate, titleCase, debounce,
-  sortBy, copyText, queryParam,
+  sortBy, copyText, queryParam, bootPage,
 } from './utils.js';
 
 let table = null;
@@ -586,8 +586,6 @@ async function boot() {
   hideLoader();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot);
-} else {
-  boot();
-}
+// Only boot when this page is actually on screen — Quick Add imports this
+// module from other pages purely for its exported form.
+bootPage('#teamGrid', boot);

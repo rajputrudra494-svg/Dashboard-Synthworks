@@ -15,7 +15,7 @@
    ========================================================================== */
 
 import { sb, friendlyError } from './supabase.js';
-import { auth } from './auth.js';
+import { auth, ensureProfile } from './auth.js';
 import {
   emitter, sumBy, isoDate, startOfDay, startOfWeek, startOfMonth, startOfYear,
   toDate, setCurrency, storage,
@@ -30,14 +30,23 @@ const bus = emitter();
 class Collection {
   /**
    * @param {string} table
-   * @param {{select?: string, orderBy?: string, ascending?: boolean, limit?: number}} [opts]
+   * @param {{select?: string, orderBy?: string, ascending?: boolean, limit?: number,
+   *          stampAuthor?: boolean}} [opts]
+   *   stampAuthor — whether this table actually has a `created_by` column. Only
+   *   the tables that declare one in setup.sql may be stamped; sending the
+   *   column to a table without it makes PostgREST reject the whole insert
+   *   with PGRST204 ("Could not find the 'created_by' column").
    */
-  constructor(table, { select = '*', orderBy = 'created_at', ascending = false, limit = 2000 } = {}) {
+  constructor(table, {
+    select = '*', orderBy = 'created_at', ascending = false, limit = 2000,
+    stampAuthor = false,
+  } = {}) {
     this.table = table;
     this.select = select;
     this.orderBy = orderBy;
     this.ascending = ascending;
     this.limit = limit;
+    this.stampAuthor = stampAuthor;
 
     this.rows = [];
     this.index = new Map();
@@ -88,12 +97,20 @@ class Collection {
   }
 
   async create(payload) {
+    // Every logged table carries an FK to profiles (directly via created_by, and
+    // indirectly via the log_activity trigger's activities.actor_id). Without a
+    // profile row the insert is rejected and rolled back, so make sure one
+    // exists before we write anything.
+    await ensureProfile();
+
     const body = { ...payload };
-    // Stamp authorship where the table supports it.
-    if (auth.userId && 'created_by' in body === false) body.created_by = auth.userId;
+    // Stamp authorship only where the table actually has the column.
+    if (this.stampAuthor && auth.userId && !('created_by' in body)) {
+      body.created_by = auth.userId;
+    }
 
     const { data, error } = await sb.from(this.table).insert(body).select(this.select).single();
-    if (error) throw new Error(friendlyError(error));
+    if (error) throw new Error(friendlyError(error, { table: this.table, op: 'insert' }));
 
     // Apply optimistically; the realtime echo will be de-duplicated.
     this._upsert(data);
@@ -103,9 +120,11 @@ class Collection {
   }
 
   async update(id, patch) {
+    await ensureProfile();
+
     const { data, error } = await sb
       .from(this.table).update(patch).eq('id', id).select(this.select).single();
-    if (error) throw new Error(friendlyError(error));
+    if (error) throw new Error(friendlyError(error, { table: this.table, op: 'update' }));
 
     this._upsert(data);
     bus.emit(`${this.table}:change`, { type: 'update', row: data, local: true });
@@ -114,9 +133,11 @@ class Collection {
   }
 
   async remove(id) {
+    await ensureProfile();
+
     const row = this.get(id);
     const { error } = await sb.from(this.table).delete().eq('id', id);
-    if (error) throw new Error(friendlyError(error));
+    if (error) throw new Error(friendlyError(error, { table: this.table, op: 'delete' }));
 
     this._delete(id);
     bus.emit(`${this.table}:change`, { type: 'delete', row, local: true });
@@ -127,16 +148,20 @@ class Collection {
   /** Inserts many rows in one round-trip (used by project member pickers). */
   async insertMany(rows) {
     if (!rows.length) return [];
+    await ensureProfile();
+
     const { data, error } = await sb.from(this.table).insert(rows).select(this.select);
-    if (error) throw new Error(friendlyError(error));
+    if (error) throw new Error(friendlyError(error, { table: this.table, op: 'insert' }));
     (data || []).forEach((row) => this._upsert(row));
     bus.emit(`${this.table}:change`, { type: 'insert', rows: data, local: true });
     return data;
   }
 
   async removeWhere(column, value) {
+    await ensureProfile();
+
     const { error } = await sb.from(this.table).delete().eq(column, value);
-    if (error) throw new Error(friendlyError(error));
+    if (error) throw new Error(friendlyError(error, { table: this.table, op: 'delete' }));
     this.rows = this.rows.filter((row) => row[column] !== value);
     this._reindex();
     bus.emit(`${this.table}:change`, { type: 'delete', local: true });
@@ -210,18 +235,20 @@ class Collection {
    The `select` strings pull the joins each page needs so we never N+1.
    ========================================================================== */
 
+/* `stampAuthor` mirrors setup.sql exactly: only these tables declare a
+   created_by column. Keep the two in step if the schema ever grows one. */
 const collections = {
   profiles: new Collection('profiles', { orderBy: 'full_name', ascending: true }),
-  clients:  new Collection('clients'),
-  projects: new Collection('projects'),
+  clients:  new Collection('clients',  { stampAuthor: true }),
+  projects: new Collection('projects', { stampAuthor: true }),
   project_members: new Collection('project_members', { orderBy: 'created_at', ascending: true }),
-  milestones: new Collection('milestones', { orderBy: 'position', ascending: true }),
-  tasks: new Collection('tasks', { orderBy: 'position', ascending: true, limit: 4000 }),
+  milestones: new Collection('milestones', { orderBy: 'position', ascending: true, stampAuthor: true }),
+  tasks: new Collection('tasks', { orderBy: 'position', ascending: true, limit: 4000, stampAuthor: true }),
   task_comments: new Collection('task_comments', { orderBy: 'created_at', ascending: true }),
-  finance_transactions: new Collection('finance_transactions', { orderBy: 'occurred_on', limit: 4000 }),
+  finance_transactions: new Collection('finance_transactions', { orderBy: 'occurred_on', limit: 4000, stampAuthor: true }),
   activities: new Collection('activities', { orderBy: 'created_at', limit: 300 }),
   notifications: new Collection('notifications', { orderBy: 'created_at', limit: 100 }),
-  calendar_events: new Collection('calendar_events', { orderBy: 'starts_at', ascending: true }),
+  calendar_events: new Collection('calendar_events', { orderBy: 'starts_at', ascending: true, stampAuthor: true }),
   attachments: new Collection('attachments', { orderBy: 'created_at' }),
 };
 
@@ -375,13 +402,17 @@ export async function savePreferences(patch) {
 export async function pushNotification({ title, body, type = 'info', link = null, recipientId = null }) {
   if (!sb) return null;
   try {
-    const { data } = await sb.from('notifications').insert({
+    // actor_id / recipient_id are FKs to profiles.
+    const hasProfile = await ensureProfile();
+    const { data, error } = await sb.from('notifications').insert({
       title, body, type, link,
       recipient_id: recipientId,
-      actor_id: auth.userId,
+      actor_id: hasProfile ? auth.userId : null,
     }).select().single();
+    if (error) throw error;
     return data;
   } catch (err) {
+    // Best-effort: a failed broadcast must never undo the write that caused it.
     console.warn('[store] notification failed', err);
     return null;
   }

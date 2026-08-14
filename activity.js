@@ -20,7 +20,7 @@ import { statCard, emptyState, activityRow, avatar } from './ui.js';
 import { toast } from './notifications.js';
 import {
   $, $$, render, icons, escapeHtml, timeAgo, fmtDate, isoDate, titleCase,
-  debounce, matches, groupBy, sortBy, addDays, startOfDay, exportCSV, num,
+  debounce, matches, groupBy, sortBy, addDays, startOfDay, exportCSV, num, bootPage,
 } from './utils.js';
 
 const PAGE_SIZE = 25;
@@ -358,8 +358,6 @@ async function boot() {
   hideLoader();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot);
-} else {
-  boot();
-}
+// Only boot when this page is actually on screen — Quick Add imports this
+// module from other pages purely for its exported form.
+bootPage('#activityPager', boot);

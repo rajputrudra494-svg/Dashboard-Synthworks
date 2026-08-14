@@ -296,9 +296,9 @@
   transition: transform var(--t-fast) var(--ease-spring), background var(--t-fast);
 }
 .heat-cell:hover { transform: scale(1.35); }
-.heat-cell[data-level='1'] { background: rgba(124, 58, 237, .3); }
-.heat-cell[data-level='2'] { background: rgba(124, 58, 237, .52); }
-.heat-cell[data-level='3'] { background: rgba(124, 58, 237, .76); }
+.heat-cell[data-level='1'] { background: rgba(20, 184, 166, .32); }
+.heat-cell[data-level='2'] { background: rgba(13, 148, 136, .58); }
+.heat-cell[data-level='3'] { background: rgba(6, 148, 162, .82); }
 .heat-cell[data-level='4'] { background: var(--accent); box-shadow: 0 0 8px -1px var(--accent); }
 
 .heat-scale { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-faint); }

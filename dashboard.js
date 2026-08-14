@@ -17,7 +17,7 @@ import { areaChart, barChart, donutChart, renderLegend, PALETTE } from './charts
 import { statCard, emptyState, skeleton, activityRow, dueRow } from './ui.js';
 import {
   $, $$, render, icons, money, num, percent, fmtDate, fmtTime, escapeHtml, pctChange,
-  daysBetween, addMonths, startOfMonth, endOfMonth, toDate, titleCase, debounce,
+  daysBetween, addMonths, startOfMonth, endOfMonth, toDate, titleCase, debounce, bootPage,
 } from './utils.js';
 import { toast } from './notifications.js';
 
@@ -160,7 +160,7 @@ function renderStatusChart() {
   const projects = store.projects.all;
   const ORDER = ['planning', 'active', 'review', 'on_hold', 'completed', 'cancelled'];
   const TONE = {
-    planning: '#38BDF8', active: '#7C3AED', review: '#A855F7',
+    planning: '#3B82F6', active: '#10B981', review: '#06B6D4',
     on_hold: '#FACC15', completed: '#22C55E', cancelled: '#EF4444',
   };
 
@@ -546,8 +546,6 @@ async function boot() {
   hideLoader();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot);
-} else {
-  boot();
-}
+// Only boot when this page is actually on screen — Quick Add imports this
+// module from other pages purely for its exported form.
+bootPage('#greetingText', boot);

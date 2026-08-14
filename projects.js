@@ -26,6 +26,7 @@ import { toast, confirmDialog, celebrate } from './notifications.js';
 import {
   $, $$, el, render, icons, escapeHtml, money, fmtDate, timeAgo, exportCSV,
   titleCase, debounce, daysBetween, toDate, isoDate, fileSize, queryParam,
+  draftName, addDays, bootPage,
 } from './utils.js';
 
 const STATUS_OPTIONS = [
@@ -66,7 +67,8 @@ export async function openProjectForm(project = null, defaults = {}) {
     : [auth.userId].filter(Boolean);
 
   const fields = [
-    { name: 'name', label: 'Project name', required: true, span: 2, placeholder: 'Brand refresh 2026' },
+    { name: 'name', label: 'Project name', required: true, span: 2, placeholder: 'Brand refresh 2026',
+      autoselect: true, hint: project?.id ? '' : 'A starter name is filled in — type over it.' },
     { name: 'description', label: 'Description', type: 'textarea', rows: 3, span: 2,
       placeholder: 'What are we delivering, and for whom?' },
     { name: 'client_id', label: 'Client', type: 'select', allowEmpty: true, emptyLabel: '— Internal —',
@@ -92,16 +94,21 @@ export async function openProjectForm(project = null, defaults = {}) {
     size: 'wide',
     submitLabel: isEdit ? 'Save changes' : 'Create project',
     fields,
+    // Opens as a complete draft: named, scheduled and staffed, so "Create
+    // project" works on the first click and the details can follow.
     values: {
+      name: draftName('Project', store.projects.all),
       status: 'planning',
       priority: 'medium',
       progress: 0,
-      color: '#7C3AED',
+      budget: 0,
+      color: '#10B981',
       client_id: defaults.clientId || '',
       ...project,
       tags: project?.tags || [],
       members: currentMembers,
       start_date: project?.start_date || isoDate(),
+      deadline: project?.deadline || isoDate(addDays(new Date(), 30)),
     },
 
     async onSubmit(values) {
@@ -200,11 +207,14 @@ async function addMilestone(projectId, refresh) {
     size: 'slim',
     submitLabel: 'Add milestone',
     fields: [
-      { name: 'title', label: 'Milestone', required: true, placeholder: 'Design sign-off' },
+      { name: 'title', label: 'Milestone', required: true, placeholder: 'Design sign-off', autoselect: true },
       { name: 'due_date', label: 'Due date', type: 'date' },
       { name: 'description', label: 'Notes', type: 'textarea', rows: 2 },
     ],
-    values: { due_date: isoDate() },
+    values: {
+      title: draftName('Milestone', store.milestones.all.filter((m) => m.project_id === projectId), 'title'),
+      due_date: isoDate(addDays(new Date(), 14)),
+    },
     async onSubmit(values) {
       const position = store.milestones.all.filter((m) => m.project_id === projectId).length;
       await store.milestones.create({ ...values, project_id: projectId, position });
@@ -917,8 +927,6 @@ async function boot() {
   hideLoader();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot);
-} else {
-  boot();
-}
+// Only boot when this page is actually on screen — Quick Add imports this
+// module from other pages purely for its exported form.
+bootPage('#projectTable', boot);

@@ -20,6 +20,7 @@ import { formModal, openDrawer } from './modal.js';
 import { toast, confirmDialog } from './notifications.js';
 import {
   $, $$, el, render, icons, escapeHtml, money, fmtDate, exportCSV, titleCase, debounce,
+  draftName, bootPage,
 } from './utils.js';
 
 const STATUS_OPTIONS = [
@@ -48,7 +49,8 @@ export async function openClientForm(client = null) {
   const isEdit = Boolean(client?.id);
 
   const fields = [
-    { name: 'name', label: 'Client name', required: true, placeholder: 'Northwind Studios', span: 2 },
+    { name: 'name', label: 'Client name', required: true, placeholder: 'Northwind Studios', span: 2,
+      autoselect: true, hint: isEdit ? '' : 'A starter name is filled in — type over it.' },
     { name: 'company', label: 'Company', placeholder: 'Northwind Ltd.' },
     { name: 'status', label: 'Status', type: 'select', options: STATUS_OPTIONS, required: true },
     { name: 'email', label: 'Email', type: 'email', placeholder: 'hello@northwind.com' },
@@ -68,10 +70,13 @@ export async function openClientForm(client = null) {
     icon: 'building-2',
     submitLabel: isEdit ? 'Save changes' : 'Create client',
     fields,
+    // A new client opens as a complete, saveable draft rather than a blank
+    // form — you can hit "Create client" immediately and rename it later.
     values: {
+      name: draftName('Client', store.clients.all),
       status: 'active',
       ...client,
-      tags: client?.tags || [],
+      tags: client?.tags || ['new'],
     },
     async onSubmit(values) {
       const payload = {
@@ -560,8 +565,6 @@ async function boot() {
   hideLoader();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot);
-} else {
-  boot();
-}
+// Only boot when this page is actually on screen — Quick Add imports this
+// module from other pages purely for its exported form.
+bootPage('#clientTable', boot);

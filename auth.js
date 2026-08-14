@@ -201,24 +201,86 @@ export async function loadProfile(force = false) {
 
   // The signup trigger normally creates this row. If it is missing (e.g. the
   // user existed before the trigger was installed), heal it here.
-  if (!data) {
-    const meta = currentSession.user.user_metadata || {};
-    const { data: created } = await sb
-      .from('profiles')
-      .insert({
-        id: currentSession.user.id,
-        email: currentSession.user.email,
-        full_name: meta.full_name || currentSession.user.email.split('@')[0],
-        job_title: meta.job_title || 'Team Member',
-      })
-      .select()
-      .single();
-    currentProfile = created || null;
-  } else {
-    currentProfile = data;
-  }
-
+  currentProfile = data || await healProfile();
   return currentProfile;
+}
+
+/**
+ * Inserts the signed-in user's profile row.
+ *
+ * This matters far more than it looks. `clients.created_by`,
+ * `projects.created_by`, `activities.actor_id` and `notifications.actor_id` are
+ * all foreign keys to `profiles(id)`, and the log_activity trigger writes an
+ * activities row inside the same transaction as every create/update/delete. So
+ * when the profile row is missing, *every* write in the app is rejected with a
+ * foreign-key violation and rolled back — which is exactly what "none of the
+ * buttons do anything" looks like from the outside.
+ *
+ * setup.sql anticipates this: the "insert_all_profiles" policy allows a
+ * self-insert precisely so the client can repair its own row.
+ *
+ * @returns {Promise<Object|null>} the profile row, or null if it could not be created
+ */
+async function healProfile() {
+  if (!sb || !currentSession) return null;
+
+  const user = currentSession.user;
+  const meta = user.user_metadata || {};
+
+  const { data, error } = await sb
+    .from('profiles')
+    .upsert({
+      id: user.id,
+      email: user.email,
+      full_name: meta.full_name || user.email?.split('@')[0] || 'New Member',
+      job_title: meta.job_title || 'Team Member',
+    }, { onConflict: 'id' })
+    .select()
+    .single();
+
+  if (error) {
+    // Loud on purpose — silently swallowing this is what made the failure so
+    // hard to read further down the stack.
+    console.error(
+      '[auth] could not create your profile row. Every insert will fail with a ' +
+      'foreign-key error until this succeeds.', error,
+    );
+    return null;
+  }
+  return data;
+}
+
+/* -----------------------------------------------------------------------------
+   Write gate
+   Called by store.js before any insert / update / delete.
+   -------------------------------------------------------------------------- */
+
+let profilePromise = null;
+
+/**
+ * Guarantees the signed-in user has a `profiles` row before a write goes out.
+ * Cached: the check costs one query per page load at most.
+ * @returns {Promise<boolean>} true when a profile row is in place
+ */
+export async function ensureProfile() {
+  if (!sb || !currentSession) return false;
+  if (currentProfile) return true;
+  if (profilePromise) return profilePromise;
+
+  profilePromise = (async () => {
+    const profile = await loadProfile(true);
+    profilePromise = null;
+    if (!profile) {
+      toast.error(
+        'Your workspace profile is missing',
+        'Changes cannot be saved until it is restored. Try signing out and back in.',
+      );
+      return false;
+    }
+    return true;
+  })();
+
+  return profilePromise;
 }
 
 /**

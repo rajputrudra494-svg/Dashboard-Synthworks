@@ -16,8 +16,8 @@ const css = (name, fallback = '') =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
 export const PALETTE = () => [
-  css('--primary', '#7C3AED'),
-  css('--accent', '#A855F7'),
+  css('--primary', '#10B981'),
+  css('--accent', '#06B6D4'),
   '#D946EF', '#EC4899', '#3B82F6', '#06B6D4', '#22C55E', '#F59E0B', '#EF4444', '#64748B',
 ];
 
@@ -312,7 +312,7 @@ export function donutChart(id, { labels, data, colors = null, currency = false, 
  * Compact sparkline for stat tiles. No axes, no grid, no interaction.
  */
 export function sparkline(id, { data, color = null, fill = true }) {
-  const stroke = color || css('--accent', '#a855f7');
+  const stroke = color || css('--accent', '#06b6d4');
 
   return makeChart(id, {
     type: 'line',
@@ -409,7 +409,7 @@ export function renderLegend(container, chart, { values = null } = {}) {
 
   host.innerHTML = entries.map((entry) => `
     <button class="legend-item" type="button" data-index="${entry.index}" aria-pressed="true">
-      <span><i style="background:${escapeHtml(typeof entry.color === 'string' ? entry.color : '#7C3AED')}"></i>
+      <span><i style="background:${escapeHtml(typeof entry.color === 'string' ? entry.color : '#10B981')}"></i>
       ${escapeHtml(entry.label ?? '')}</span>
       ${entry.value != null ? `<b>${escapeHtml(entry.value)}</b>` : ''}
     </button>`).join('');

@@ -22,7 +22,7 @@ import { toast, confirmDialog } from './notifications.js';
 import {
   $, $$, el, render, icons, escapeHtml, fmtDate, fmtTime, isoDate, isoDateTime,
   isSameDay, isToday, startOfMonth, endOfMonth, addMonths, addDays, toDate,
-  titleCase, debounce, queryParam,
+  titleCase, debounce, queryParam, draftName, nextHour, bootPage,
 } from './utils.js';
 
 const TYPE_OPTIONS = [
@@ -34,7 +34,7 @@ const TYPE_OPTIONS = [
 ];
 
 const TYPE_COLOR = {
-  meeting: '#A855F7', deadline: '#EF4444', milestone: '#FACC15',
+  meeting: '#06B6D4', deadline: '#EF4444', milestone: '#FACC15',
   reminder: '#38BDF8', holiday: '#22C55E',
 };
 
@@ -127,9 +127,12 @@ export async function openEventForm(event = null, defaults = {}) {
   }
 
   const isEdit = Boolean(event?.id);
+  // Clicking a day defaults to 10:00 on that day; otherwise the next round
+  // hour, which is what people almost always mean by "now-ish".
   const startDefault = defaults.date
     ? new Date(new Date(defaults.date).setHours(10, 0, 0, 0))
-    : new Date(Date.now() + 3600000);
+    : nextHour();
+  const endDefault = new Date(startDefault.getTime() + 3600000);
 
   return formModal({
     title: isEdit ? 'Edit event' : 'New event',
@@ -138,7 +141,8 @@ export async function openEventForm(event = null, defaults = {}) {
     submitLabel: isEdit ? 'Save changes' : 'Add to calendar',
 
     fields: [
-      { name: 'title', label: 'Title', required: true, span: 2, placeholder: 'Kick-off call with Northwind' },
+      { name: 'title', label: 'Title', required: true, span: 2, placeholder: 'Kick-off call with Northwind',
+        autoselect: true, hint: isEdit ? '' : 'A starter title is filled in — type over it.' },
       { name: 'type', label: 'Type', type: 'select', required: true, options: TYPE_OPTIONS },
       { name: 'location', label: 'Location / link', placeholder: 'Meet, Zoom, studio…' },
       { name: 'starts_at', label: 'Starts', type: 'datetime-local', required: true },
@@ -153,13 +157,15 @@ export async function openEventForm(event = null, defaults = {}) {
       { name: 'description', label: 'Notes / agenda', type: 'textarea', rows: 3, span: 2 },
     ],
 
+    // Opens as a complete draft: titled, an hour long, starting on the hour.
     values: {
+      title: draftName('Meeting', store.calendar_events.all, 'title'),
       type: 'meeting',
       color: TYPE_COLOR.meeting,
       attendees: [auth.userId].filter(Boolean),
       ...event,
       starts_at: event?.starts_at ? isoDateTime(event.starts_at) : isoDateTime(startDefault),
-      ends_at: event?.ends_at ? isoDateTime(event.ends_at) : '',
+      ends_at: event?.ends_at ? isoDateTime(event.ends_at) : isoDateTime(endDefault),
     },
 
     async onSubmit(values) {
@@ -624,8 +630,6 @@ async function boot() {
   hideLoader();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot);
-} else {
-  boot();
-}
+// Only boot when this page is actually on screen — Quick Add imports this
+// module from other pages purely for its exported form.
+bootPage('#calGrid', boot);

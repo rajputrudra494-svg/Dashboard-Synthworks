@@ -20,14 +20,14 @@ import { formModal, openDrawer } from './modal.js';
 import { toast, confirmDialog } from './notifications.js';
 import {
   $, $$, el, render, icons, escapeHtml, fmtDate, timeAgo, dueLabel, isoDate,
-  debounce, matches, titleCase, queryParam,
+  debounce, matches, titleCase, queryParam, draftName, addDays, bootPage,
 } from './utils.js';
 
 /* Column definitions — order here is the order on screen. */
 const COLUMNS = [
   { id: 'todo',   label: 'Todo',      color: '#64748B', icon: 'circle' },
   { id: 'doing',  label: 'In progress', color: '#38BDF8', icon: 'circle-dot' },
-  { id: 'review', label: 'Review',    color: '#A855F7', icon: 'eye' },
+  { id: 'review', label: 'Review',    color: '#06B6D4', icon: 'eye' },
   { id: 'done',   label: 'Completed', color: '#22C55E', icon: 'circle-check-big' },
 ];
 
@@ -87,7 +87,8 @@ export async function openTaskForm(task = null, defaults = {}) {
     submitLabel: isEdit ? 'Save changes' : 'Create task',
 
     fields: [
-      { name: 'title', label: 'Task', required: true, span: 2, placeholder: 'Design the pricing page' },
+      { name: 'title', label: 'Task', required: true, span: 2, placeholder: 'Design the pricing page',
+        autoselect: true, hint: task?.id ? '' : 'A starter title is filled in — type over it.' },
       { name: 'description', label: 'Description', type: 'textarea', rows: 3, span: 2 },
       { name: 'project_id', label: 'Project', type: 'select', allowEmpty: true, emptyLabel: '— No project —',
         options: store.projects.all
@@ -102,11 +103,14 @@ export async function openTaskForm(task = null, defaults = {}) {
       { name: 'labels', label: 'Labels', type: 'tags', span: 2, placeholder: 'design, urgent, client-feedback…' },
     ],
 
+    // Opens pre-filled: titled, assigned to you, due in a week.
     values: {
+      title: draftName('Task', store.tasks.all, 'title'),
       status: defaults.status || 'todo',
       priority: 'medium',
       project_id: defaults.projectId || '',
       assignee_id: auth.userId || '',
+      due_date: isoDate(addDays(new Date(), 7)),
       ...task,
       labels: task?.labels || [],
     },
@@ -794,8 +798,6 @@ async function boot() {
   hideLoader();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot);
-} else {
-  boot();
-}
+// Only boot when this page is actually on screen — Quick Add imports this
+// module from other pages purely for its exported form.
+bootPage('#kanban', boot);

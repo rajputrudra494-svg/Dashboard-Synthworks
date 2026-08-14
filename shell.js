@@ -66,7 +66,7 @@ export const theme = {
 
     // Keep the browser UI (address bar on mobile) in step.
     const meta = $('meta[name="theme-color"]');
-    if (meta) meta.content = next === 'dark' ? '#0a0a0f' : '#fbfbfc';
+    if (meta) meta.content = next === 'dark' ? '#060d10' : '#f4fbf9';
 
     document.dispatchEvent(new CustomEvent('synthworks:theme', { detail: next }));
     updateThemeButton();
@@ -173,9 +173,12 @@ function renderSidebar(activeId) {
 }
 
 /** Off-canvas drawer behaviour for tablet / mobile. */
+let drawerReady = false;
+
 function initDrawer() {
   const app = $('.app');
-  if (!app) return;
+  if (!app || drawerReady) return;
+  drawerReady = true;
 
   const scrim = el('div', { class: 'sidebar-scrim', 'aria-hidden': 'true' });
   document.body.append(scrim);
@@ -187,7 +190,10 @@ function initDrawer() {
     $('.topbar-toggle')?.setAttribute('aria-expanded', String(open));
   };
 
-  $('.topbar-toggle')?.addEventListener('click', () => setOpen(!app.classList.contains('is-drawer-open')));
+  // Delegated — the topbar button is re-created on every profile change.
+  delegate(document, 'click', '.topbar-toggle', () => {
+    setOpen(!app.classList.contains('is-drawer-open'));
+  });
   scrim.addEventListener('click', () => setOpen(false));
 
   document.addEventListener('keydown', (event) => {
@@ -314,25 +320,48 @@ function avatarInner(profile, name) {
 }
 
 /* ── Live clock ───────────────────────────────────────────────────────────── */
-function initClock() {
+
+/* Re-queries its nodes on every tick so it keeps running after renderTopbar()
+   swaps the markup out, and only ever schedules one timer. */
+let clockReady = false;
+
+function tickClock() {
   const timeNode = $('#clockTime');
   const dateNode = $('#clockDate');
   if (!timeNode) return;
 
-  const tick = () => {
-    const now = new Date();
-    timeNode.textContent = now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-    timeNode.dateTime = now.toISOString();
+  const now = new Date();
+  timeNode.textContent = now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  timeNode.dateTime = now.toISOString();
+  if (dateNode) {
     dateNode.textContent = now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  };
+  }
+}
 
-  tick();
+function initClock() {
+  tickClock();
+  if (clockReady) return;
+  clockReady = true;
+
   // Align to the next minute so the clock never looks a second behind.
-  setTimeout(() => { tick(); setInterval(tick, 60_000); }, (60 - new Date().getSeconds()) * 1000);
+  setTimeout(() => {
+    tickClock();
+    setInterval(tickClock, 60_000);
+  }, (60 - new Date().getSeconds()) * 1000);
 }
 
 /* ── Popovers ─────────────────────────────────────────────────────────────── */
+
+/* renderTopbar() runs again whenever the profile changes, but these listeners
+   live on `document`, not on the markup it replaces. Registering them a second
+   time makes every click fire twice — the popover opens and instantly closes
+   again, so the button looks dead. Bind once, for the life of the page. */
+let popoversReady = false;
+
 function initPopovers() {
+  if (popoversReady) return;
+  popoversReady = true;
+
   const closeAll = (except) => {
     $$('.pop.is-open').forEach((pop) => {
       if (pop === except) return;
@@ -402,8 +431,15 @@ function renderNotifications() {
   icons(list);
 }
 
+let notifActionsReady = false;
+
 function initNotificationActions() {
-  $('#markAllRead')?.addEventListener('click', async () => {
+  if (notifActionsReady) return;
+  notifActionsReady = true;
+
+  // Delegated, not bound directly: renderTopbar() replaces #markAllRead, which
+  // would otherwise leave the button inert after the first re-render.
+  delegate(document, 'click', '#markAllRead', async () => {
     await store.markAllNotificationsRead();
     renderNotifications();
     toast.success('All caught up');
@@ -555,7 +591,12 @@ function defaultCommands() {
    dashboard does not pay for the projects form until someone asks for it.
    ========================================================================== */
 
+let quickAddReady = false;
+
 function initQuickAdd() {
+  if (quickAddReady) return;   // document-level delegate — bind once (see initPopovers)
+  quickAddReady = true;
+
   delegate(document, 'click', '[data-quick]', async (event, node) => {
     const kind = node.dataset.quick;
     $$('.pop.is-open').forEach((pop) => pop.classList.remove('is-open'));
@@ -709,10 +750,17 @@ function initLiveToasts() {
  * @param {string} activeId  the NAV id of the current page
  * @param {{title?: string}} [options]
  */
+let shellReady = false;
+
 export async function initShell(activeId, { title } = {}) {
   theme.init();
   renderSidebar(activeId);
   renderTopbar(title || NAV.find((item) => item.id === activeId)?.label || 'Dashboard');
+
+  // Everything below binds to `document` or the event bus, so it must happen
+  // exactly once even if a page module is imported a second time.
+  if (shellReady) return;
+  shellReady = true;
 
   initDrawer();
   initShortcuts();
@@ -720,13 +768,17 @@ export async function initShell(activeId, { title } = {}) {
   initLiveToasts();
   wireLogout(document);
 
-  $('#themeToggle')?.addEventListener('click', () => theme.toggle());
-  $('#searchBtn')?.addEventListener('click', () => openPalette());
+  // Delegated so they survive renderTopbar() replacing the markup.
+  delegate(document, 'click', '#themeToggle', () => theme.toggle());
+  delegate(document, 'click', '#searchBtn', () => openPalette());
 
   // The topbar field is a launcher for the palette, not a live filter — that
   // keeps one search experience instead of two.
-  const searchInput = $('#globalSearch');
-  searchInput?.addEventListener('focus', () => { searchInput.blur(); openPalette(); });
+  // `focusin` rather than `focus` — only the former bubbles to document.
+  delegate(document, 'focusin', '#globalSearch', (event, node) => {
+    node.blur();
+    openPalette();
+  });
 
   // Keep the chrome in sync with data as it arrives.
   store.on('change', () => { refreshBadges(); refreshStorageMeter(); });
