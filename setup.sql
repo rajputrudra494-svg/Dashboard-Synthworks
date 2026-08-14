@@ -6,6 +6,8 @@
 --
 --     PART 1   Schema    - 13 tables, enums, foreign keys, 20+ indexes,
 --                          triggers, helper functions and reporting views
+--     PART 1b  Repair    - brings an EXISTING database back in line with the
+--                          schema above (see below)
 --     PART 2   Realtime  - publishes every table so the workspace syncs live
 --     PART 3   Security  - Row Level Security policies + role grants
 --     PART 4   Storage   - 4 buckets and their access policies
@@ -15,8 +17,21 @@
 --     2. Paste this entire file
 --     3. Press RUN
 --
---  That is the whole database step. Every statement is idempotent, so it is
---  safe to run again later.
+--  That is the whole database step.
+--
+--  RE-RUNNING IT ON A DATABASE THAT ALREADY EXISTS
+--     Safe, and it now actually repairs things. This used to be only half
+--     true: `create table if not exists` skips a table that already exists,
+--     so a column added to this file later never reached a database built by
+--     an earlier version. The app reported that as
+--         "The database is missing a column this app expects."
+--     PART 1b fixes it by re-asserting every column with
+--     `add column if not exists`. Existing columns and all of your data are
+--     left untouched.
+--
+--     The very last statement in this file prints a report of anything the
+--     app still expects but cannot find — if that comes back empty, the
+--     database matches the app exactly.
 --
 --  AFTER THIS
 --     Supabase -> Settings -> API, then paste into supabase.js:
@@ -70,6 +85,48 @@ exception when duplicate_object then null; end $$;
 do $$ begin
   create type member_role     as enum ('owner', 'admin', 'manager', 'member', 'viewer');
 exception when duplicate_object then null; end $$;
+
+-- Top up an enum that an older version of this file created with fewer
+-- values. Idempotent, and placed here so the values exist long before any
+-- column DEFAULT below refers to them.
+--
+-- If Postgres ever answers "unsafe use of new value of enum type", it means a
+-- value really was new: simply run this file a second time and it will pass,
+-- because the value is committed by then.
+alter type client_status add value if not exists 'lead';
+alter type client_status add value if not exists 'active';
+alter type client_status add value if not exists 'paused';
+alter type client_status add value if not exists 'archived';
+alter type project_status add value if not exists 'planning';
+alter type project_status add value if not exists 'active';
+alter type project_status add value if not exists 'on_hold';
+alter type project_status add value if not exists 'review';
+alter type project_status add value if not exists 'completed';
+alter type project_status add value if not exists 'cancelled';
+alter type task_status add value if not exists 'todo';
+alter type task_status add value if not exists 'doing';
+alter type task_status add value if not exists 'review';
+alter type task_status add value if not exists 'done';
+alter type priority_level add value if not exists 'low';
+alter type priority_level add value if not exists 'medium';
+alter type priority_level add value if not exists 'high';
+alter type priority_level add value if not exists 'urgent';
+alter type txn_type add value if not exists 'income';
+alter type txn_type add value if not exists 'expense';
+alter type txn_status add value if not exists 'paid';
+alter type txn_status add value if not exists 'pending';
+alter type txn_status add value if not exists 'overdue';
+alter type txn_status add value if not exists 'cancelled';
+alter type event_type add value if not exists 'meeting';
+alter type event_type add value if not exists 'deadline';
+alter type event_type add value if not exists 'milestone';
+alter type event_type add value if not exists 'reminder';
+alter type event_type add value if not exists 'holiday';
+alter type member_role add value if not exists 'owner';
+alter type member_role add value if not exists 'admin';
+alter type member_role add value if not exists 'manager';
+alter type member_role add value if not exists 'member';
+alter type member_role add value if not exists 'viewer';
 
 
 -- =============================================================================
@@ -137,7 +194,7 @@ create table if not exists public.projects (
   progress     smallint       not null default 0 check (progress between 0 and 100),
   budget       numeric(14, 2) not null default 0 check (budget >= 0),
   spent        numeric(14, 2) not null default 0 check (spent >= 0),
-  color        text           not null default '#7C3AED',
+  color        text           not null default '#10B981',
   tags         text[]         not null default '{}',
   start_date   date,
   deadline     date,
@@ -311,7 +368,7 @@ create table if not exists public.calendar_events (
   ends_at     timestamptz,
   all_day     boolean     not null default false,
   location    text,
-  color       text        not null default '#7C3AED',
+  color       text        not null default '#06B6D4',
   project_id  uuid references public.projects (id) on delete cascade,
   client_id   uuid references public.clients (id)  on delete set null,
   attendees   uuid[]      not null default '{}',
@@ -365,6 +422,187 @@ create table if not exists public.attachments (
 );
 
 create index if not exists attachments_entity_idx on public.attachments (entity_type, entity_id);
+
+
+-- =============================================================================
+--  1b. SCHEMA RECONCILIATION  (repairs an existing database)
+--
+--  `create table if not exists` builds a database from nothing, but it does
+--  nothing whatsoever to a table that already exists. On a database created
+--  by an earlier version of this file, a missing column therefore stays
+--  missing no matter how many times you re-run the script — which surfaces
+--  in the app as Postgres error 42703, "The database is missing a column
+--  this app expects".
+--
+--  This section closes that gap: every column is re-asserted with
+--  `add column if not exists`, so re-running setup.sql now repairs a drifted
+--  database in place. Columns that already exist are left completely alone,
+--  along with their data.
+--
+--  Two deliberate relaxations, because this script cannot safely guess a
+--  value for rows that already exist:
+--    * columns declared NOT NULL with no default above are added nullable;
+--    * inline CHECK constraints are omitted, as current rows may violate them.
+--  A fresh install still gets the full constraints from the CREATE TABLE
+--  statements above.
+-- =============================================================================
+
+-- ── Columns ────────────────────────────────────────────────────────────────
+-- profiles
+alter table public.profiles add column if not exists email text;
+alter table public.profiles add column if not exists full_name text not null default 'New Member';
+alter table public.profiles add column if not exists avatar_url text;
+alter table public.profiles add column if not exists role member_role not null default 'member';
+alter table public.profiles add column if not exists job_title text;
+alter table public.profiles add column if not exists phone text;
+alter table public.profiles add column if not exists bio text;
+alter table public.profiles add column if not exists timezone text not null default 'UTC';
+alter table public.profiles add column if not exists is_online boolean not null default false;
+alter table public.profiles add column if not exists last_seen_at timestamptz not null default now();
+alter table public.profiles add column if not exists created_at timestamptz not null default now();
+alter table public.profiles add column if not exists updated_at timestamptz not null default now();
+
+-- clients
+alter table public.clients add column if not exists name text;
+alter table public.clients add column if not exists company text;
+alter table public.clients add column if not exists email text;
+alter table public.clients add column if not exists phone text;
+alter table public.clients add column if not exists website text;
+alter table public.clients add column if not exists address text;
+alter table public.clients add column if not exists avatar_url text;
+alter table public.clients add column if not exists notes text;
+alter table public.clients add column if not exists status client_status not null default 'active';
+alter table public.clients add column if not exists tags text[] not null default '{}';
+alter table public.clients add column if not exists created_by uuid references public.profiles (id) on delete set null;
+alter table public.clients add column if not exists created_at timestamptz not null default now();
+alter table public.clients add column if not exists updated_at timestamptz not null default now();
+
+-- projects
+alter table public.projects add column if not exists name text;
+alter table public.projects add column if not exists description text;
+alter table public.projects add column if not exists client_id uuid references public.clients (id) on delete set null;
+alter table public.projects add column if not exists status project_status not null default 'planning';
+alter table public.projects add column if not exists priority priority_level not null default 'medium';
+alter table public.projects add column if not exists progress smallint not null default 0;
+alter table public.projects add column if not exists budget numeric(14, 2) not null default 0;
+alter table public.projects add column if not exists spent numeric(14, 2) not null default 0;
+alter table public.projects add column if not exists color text not null default '#10B981';
+alter table public.projects add column if not exists tags text[] not null default '{}';
+alter table public.projects add column if not exists start_date date;
+alter table public.projects add column if not exists deadline date;
+alter table public.projects add column if not exists notes text;
+alter table public.projects add column if not exists created_by uuid references public.profiles (id) on delete set null;
+alter table public.projects add column if not exists created_at timestamptz not null default now();
+alter table public.projects add column if not exists updated_at timestamptz not null default now();
+alter table public.projects add column if not exists completed_at timestamptz;
+
+-- project_members
+alter table public.project_members add column if not exists project_id uuid references public.projects (id) on delete cascade;
+alter table public.project_members add column if not exists profile_id uuid references public.profiles (id) on delete cascade;
+alter table public.project_members add column if not exists role text not null default 'contributor';
+alter table public.project_members add column if not exists created_at timestamptz not null default now();
+
+-- milestones
+alter table public.milestones add column if not exists project_id uuid references public.projects (id) on delete cascade;
+alter table public.milestones add column if not exists title text;
+alter table public.milestones add column if not exists description text;
+alter table public.milestones add column if not exists due_date date;
+alter table public.milestones add column if not exists is_complete boolean not null default false;
+alter table public.milestones add column if not exists position integer not null default 0;
+alter table public.milestones add column if not exists created_by uuid references public.profiles (id) on delete set null;
+alter table public.milestones add column if not exists created_at timestamptz not null default now();
+alter table public.milestones add column if not exists updated_at timestamptz not null default now();
+
+-- tasks
+alter table public.tasks add column if not exists title text;
+alter table public.tasks add column if not exists description text;
+alter table public.tasks add column if not exists project_id uuid references public.projects (id) on delete cascade;
+alter table public.tasks add column if not exists assignee_id uuid references public.profiles (id) on delete set null;
+alter table public.tasks add column if not exists status task_status not null default 'todo';
+alter table public.tasks add column if not exists priority priority_level not null default 'medium';
+alter table public.tasks add column if not exists labels text[] not null default '{}';
+alter table public.tasks add column if not exists due_date date;
+alter table public.tasks add column if not exists position integer not null default 0;
+alter table public.tasks add column if not exists created_by uuid references public.profiles (id) on delete set null;
+alter table public.tasks add column if not exists created_at timestamptz not null default now();
+alter table public.tasks add column if not exists updated_at timestamptz not null default now();
+alter table public.tasks add column if not exists completed_at timestamptz;
+
+-- task_comments
+alter table public.task_comments add column if not exists task_id uuid references public.tasks (id) on delete cascade;
+alter table public.task_comments add column if not exists author_id uuid references public.profiles (id) on delete set null;
+alter table public.task_comments add column if not exists body text;
+alter table public.task_comments add column if not exists created_at timestamptz not null default now();
+alter table public.task_comments add column if not exists updated_at timestamptz not null default now();
+
+-- finance_transactions
+alter table public.finance_transactions add column if not exists type txn_type;
+alter table public.finance_transactions add column if not exists category text not null default 'general';
+alter table public.finance_transactions add column if not exists title text;
+alter table public.finance_transactions add column if not exists description text;
+alter table public.finance_transactions add column if not exists amount numeric(14, 2);
+alter table public.finance_transactions add column if not exists status txn_status not null default 'paid';
+alter table public.finance_transactions add column if not exists invoice_no text;
+alter table public.finance_transactions add column if not exists client_id uuid references public.clients (id) on delete set null;
+alter table public.finance_transactions add column if not exists project_id uuid references public.projects (id) on delete set null;
+alter table public.finance_transactions add column if not exists occurred_on date not null default current_date;
+alter table public.finance_transactions add column if not exists created_by uuid references public.profiles (id) on delete set null;
+alter table public.finance_transactions add column if not exists created_at timestamptz not null default now();
+alter table public.finance_transactions add column if not exists updated_at timestamptz not null default now();
+
+-- activities
+alter table public.activities add column if not exists actor_id uuid references public.profiles (id) on delete set null;
+alter table public.activities add column if not exists actor_name text not null default 'Someone';
+alter table public.activities add column if not exists action text;
+alter table public.activities add column if not exists entity_type text;
+alter table public.activities add column if not exists entity_id text;
+alter table public.activities add column if not exists entity_label text;
+alter table public.activities add column if not exists meta jsonb not null default '{}'::jsonb;
+alter table public.activities add column if not exists created_at timestamptz not null default now();
+
+-- notifications
+alter table public.notifications add column if not exists recipient_id uuid references public.profiles (id) on delete cascade;
+alter table public.notifications add column if not exists actor_id uuid references public.profiles (id) on delete set null;
+alter table public.notifications add column if not exists title text;
+alter table public.notifications add column if not exists body text;
+alter table public.notifications add column if not exists type text not null default 'info';
+alter table public.notifications add column if not exists link text;
+alter table public.notifications add column if not exists read_by uuid[] not null default '{}';
+alter table public.notifications add column if not exists created_at timestamptz not null default now();
+
+-- calendar_events
+alter table public.calendar_events add column if not exists title text;
+alter table public.calendar_events add column if not exists description text;
+alter table public.calendar_events add column if not exists type event_type not null default 'meeting';
+alter table public.calendar_events add column if not exists starts_at timestamptz;
+alter table public.calendar_events add column if not exists ends_at timestamptz;
+alter table public.calendar_events add column if not exists all_day boolean not null default false;
+alter table public.calendar_events add column if not exists location text;
+alter table public.calendar_events add column if not exists color text not null default '#06B6D4';
+alter table public.calendar_events add column if not exists project_id uuid references public.projects (id) on delete cascade;
+alter table public.calendar_events add column if not exists client_id uuid references public.clients (id) on delete set null;
+alter table public.calendar_events add column if not exists attendees uuid[] not null default '{}';
+alter table public.calendar_events add column if not exists created_by uuid references public.profiles (id) on delete set null;
+alter table public.calendar_events add column if not exists created_at timestamptz not null default now();
+alter table public.calendar_events add column if not exists updated_at timestamptz not null default now();
+
+-- settings
+alter table public.settings add column if not exists value jsonb not null default '{}'::jsonb;
+alter table public.settings add column if not exists updated_by uuid references public.profiles (id) on delete set null;
+alter table public.settings add column if not exists updated_at timestamptz not null default now();
+
+-- attachments
+alter table public.attachments add column if not exists bucket text not null default 'project-files';
+alter table public.attachments add column if not exists path text;
+alter table public.attachments add column if not exists file_name text;
+alter table public.attachments add column if not exists mime_type text;
+alter table public.attachments add column if not exists size_bytes bigint not null default 0;
+alter table public.attachments add column if not exists entity_type text;
+alter table public.attachments add column if not exists entity_id uuid;
+alter table public.attachments add column if not exists uploaded_by uuid references public.profiles (id) on delete set null;
+alter table public.attachments add column if not exists created_at timestamptz not null default now();
+
+
 
 
 -- =============================================================================
@@ -990,6 +1228,94 @@ drop trigger if exists trg_attachment_cleanup on public.attachments;
 create trigger trg_attachment_cleanup
   after delete on public.attachments
   for each row execute function public.delete_storage_object();
+
+
+-- ==========================================================================
+--  SELF-CHECK
+--
+--  Compares what the app writes against what this database actually has, and
+--  returns one row per problem. An empty result means the schema matches the
+--  application exactly and every insert/update path has the columns it needs.
+--
+--  If anything does come back, copy the output — it names the exact table and
+--  column, which is all anyone needs to diagnose the rest.
+-- ==========================================================================
+with expected (tbl, col) as (
+  values
+    -- columns every create/update path in the app writes or reads
+    ('profiles','id'),('profiles','email'),('profiles','full_name'),
+    ('profiles','avatar_url'),('profiles','job_title'),('profiles','phone'),
+    ('profiles','bio'),('profiles','role'),('profiles','timezone'),
+    ('profiles','is_online'),('profiles','last_seen_at'),
+
+    ('clients','name'),('clients','company'),('clients','email'),
+    ('clients','phone'),('clients','website'),('clients','address'),
+    ('clients','avatar_url'),('clients','notes'),('clients','status'),
+    ('clients','tags'),('clients','created_by'),
+
+    ('projects','name'),('projects','description'),('projects','client_id'),
+    ('projects','status'),('projects','priority'),('projects','progress'),
+    ('projects','budget'),('projects','spent'),('projects','color'),
+    ('projects','tags'),('projects','start_date'),('projects','deadline'),
+    ('projects','notes'),('projects','created_by'),('projects','completed_at'),
+
+    ('project_members','project_id'),('project_members','profile_id'),
+
+    ('milestones','project_id'),('milestones','title'),('milestones','description'),
+    ('milestones','due_date'),('milestones','is_complete'),('milestones','position'),
+    ('milestones','created_by'),
+
+    ('tasks','title'),('tasks','description'),('tasks','project_id'),
+    ('tasks','assignee_id'),('tasks','status'),('tasks','priority'),
+    ('tasks','labels'),('tasks','due_date'),('tasks','position'),
+    ('tasks','completed_at'),('tasks','created_by'),
+
+    ('task_comments','task_id'),('task_comments','author_id'),('task_comments','body'),
+
+    ('finance_transactions','type'),('finance_transactions','category'),
+    ('finance_transactions','title'),('finance_transactions','description'),
+    ('finance_transactions','amount'),('finance_transactions','status'),
+    ('finance_transactions','invoice_no'),('finance_transactions','client_id'),
+    ('finance_transactions','project_id'),('finance_transactions','occurred_on'),
+    ('finance_transactions','created_by'),
+
+    -- written by the log_activity trigger inside every insert/update/delete,
+    -- so a mismatch here breaks writes to all five logged tables at once
+    ('activities','actor_id'),('activities','actor_name'),('activities','action'),
+    ('activities','entity_type'),('activities','entity_id'),('activities','entity_label'),
+    ('activities','meta'),
+
+    ('notifications','recipient_id'),('notifications','actor_id'),
+    ('notifications','title'),('notifications','body'),('notifications','type'),
+    ('notifications','link'),('notifications','read_by'),
+
+    ('calendar_events','title'),('calendar_events','description'),
+    ('calendar_events','type'),('calendar_events','starts_at'),
+    ('calendar_events','ends_at'),('calendar_events','all_day'),
+    ('calendar_events','location'),('calendar_events','color'),
+    ('calendar_events','project_id'),('calendar_events','client_id'),
+    ('calendar_events','attendees'),('calendar_events','created_by'),
+
+    ('settings','key'),('settings','value'),('settings','updated_by'),
+
+    ('attachments','bucket'),('attachments','path'),('attachments','file_name'),
+    ('attachments','mime_type'),('attachments','size_bytes'),
+    ('attachments','entity_type'),('attachments','entity_id'),('attachments','uploaded_by')
+)
+select
+  e.tbl   as missing_from_table,
+  e.col   as missing_column,
+  case when t.table_name is null
+       then 'TABLE IS MISSING - re-run this whole file'
+       else 'COLUMN IS MISSING - re-run this whole file' end as what_to_do
+from expected e
+left join information_schema.tables  t
+       on t.table_schema = 'public' and t.table_name  = e.tbl
+left join information_schema.columns c
+       on c.table_schema = 'public' and c.table_name  = e.tbl
+      and c.column_name  = e.col
+where c.column_name is null
+order by 1, 2;
 
 
 -- ==========================================================================

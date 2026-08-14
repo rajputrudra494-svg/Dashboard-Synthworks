@@ -145,12 +145,28 @@ export function friendlyError(error, context = {}) {
   }
 
   // ── Schema drift ─────────────────────────────────────────────────────────
+  // Both of these mean the database is behind setup.sql. Always name the
+  // column: "a column is missing" with no name is impossible to act on, and
+  // 42703 in particular is usually raised from inside the log_activity
+  // trigger rather than from the row the user was actually editing.
   if (error.code === 'PGRST204') {
     const column = msg.match(/'([^']+)' column/)?.[1];
     return column
-      ? `This form sent a "${column}" field the database does not have. `
-        + 'Re-run setup.sql, or report this as a bug.'
-      : 'The form sent a field the database does not have.';
+      ? `The database has no "${column}" column. Re-run setup.sql in the `
+        + 'Supabase SQL editor — it repairs missing columns now.'
+      : 'The form sent a field the database does not have. Re-run setup.sql.';
+  }
+
+  if (error.code === '42703') {
+    // Postgres phrases this two ways:
+    //   column "x" does not exist
+    //   column "x" of relation "y" does not exist
+    const hit = msg.match(/column "?([\w.]+)"?(?: of relation "?([\w.]+)"?)? does not exist/i);
+    const where = hit?.[2] ? ` on "${hit[2]}"` : '';
+    return hit
+      ? `The database is missing the "${hit[1]}" column${where}. Re-run setup.sql `
+        + 'in the Supabase SQL editor — it repairs missing columns now.'
+      : `The database is missing a column this app expects (${msg}). Re-run setup.sql.`;
   }
 
   const map = {
@@ -159,7 +175,6 @@ export function friendlyError(error, context = {}) {
     '23514': 'One of the values is out of range.',
     '22P02': 'One of the values is in the wrong format.',
     '42501': 'You do not have permission to do that. Check that you are still signed in.',
-    '42703': 'The database is missing a column this app expects. Re-run setup.sql.',
     'PGRST301': 'Your session expired. Please sign in again.',
     'PGRST116': 'That record no longer exists.',
     // The project is reachable and the key is valid, but the schema was never
